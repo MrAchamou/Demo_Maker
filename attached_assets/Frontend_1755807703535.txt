@@ -1,0 +1,454 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls, PerspectiveCamera, Text, Box, Sphere, Plane } from '@react-three/drei';
+import * as THREE from 'three';
+import { Leva } from 'leva';
+import { create } from 'zustand';
+
+// État global avec Zustand
+interface DemoStore {
+  files: File[];
+  isRendering: boolean;
+  progress: number;
+  watermarkConfig: {
+    text: string;
+    style: string;
+    position: string;
+    opacity: number;
+    animation: string;
+  };
+  addFile: (file: File) => void;
+  setRendering: (status: boolean) => void;
+  setProgress: (value: number) => void;
+  updateWatermark: (config: Partial<DemoStore['watermarkConfig']>) => void;
+}
+
+const useDemoStore = create<DemoStore>((set) => ({
+  files: [],
+  isRendering: false,
+  progress: 0,
+  watermarkConfig: {
+    text: 'STUDIO NAME',
+    style: 'quantum',
+    position: 'bottom-right',
+    opacity: 0.7,
+    animation: 'glow-pulse'
+  },
+  addFile: (file) => set((state) => ({ files: [...state.files, file] })),
+  setRendering: (status) => set({ isRendering: status }),
+  setProgress: (value) => set({ progress: value }),
+  updateWatermark: (config) => set((state) => ({ 
+    watermarkConfig: { ...state.watermarkConfig, ...config } 
+  }))
+}));
+
+// Système de particules holographiques
+const ParticleSystem = () => {
+  const particlesRef = useRef<THREE.Points>(null);
+  const { mouse } = useThree();
+  const [positions, setPositions] = useState<Float32Array>(new Float32Array(5000 * 3));
+  
+  useEffect(() => {
+    const pos = new Float32Array(5000 * 3);
+    for (let i = 0; i < 5000 * 3; i += 3) {
+      pos[i] = (Math.random() - 0.5) * 20;
+      pos[i + 1] = (Math.random() - 0.5) * 20;
+      pos[i + 2] = (Math.random() - 0.5) * 20;
+    }
+    setPositions(pos);
+  }, []);
+
+  useFrame(() => {
+    if (particlesRef.current) {
+      particlesRef.current.rotation.x += 0.001;
+      particlesRef.current.rotation.y += 0.002;
+      
+      // Interaction avec la souris
+      const positions = particlesRef.current.geometry.attributes.position.array as Float32Array;
+      for (let i = 0; i < positions.length; i += 3) {
+        const dx = positions[i] - mouse.x * 10;
+        const dy = positions[i + 1] - mouse.y * 10;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        
+        if (dist < 5) {
+          positions[i] += dx * 0.02;
+          positions[i + 1] += dy * 0.02;
+        }
+      }
+      particlesRef.current.geometry.attributes.position.needsUpdate = true;
+    }
+  });
+
+  return (
+    <points ref={particlesRef}>
+      <bufferGeometry>
+        <bufferAttribute
+          attach="attributes-position"
+          count={positions.length / 3}
+          array={positions}
+          itemSize={3}
+        />
+      </bufferGeometry>
+      <pointsMaterial
+        size={0.05}
+        color="#00FFFF"
+        transparent
+        opacity={0.8}
+        blending={THREE.AdditiveBlending}
+      />
+    </points>
+  );
+};
+
+// Éclairage dynamique
+const LightingRig = () => {
+  const lightRef = useRef<THREE.PointLight>(null);
+  
+  useFrame(({ clock }) => {
+    if (lightRef.current) {
+      lightRef.current.position.x = Math.sin(clock.getElapsedTime()) * 5;
+      lightRef.current.position.z = Math.cos(clock.getElapsedTime()) * 5;
+      lightRef.current.intensity = 1.5 + Math.sin(clock.getElapsedTime() * 2) * 0.5;
+    }
+  });
+
+  return (
+    <>
+      <ambientLight intensity={0.2} />
+      <pointLight
+        ref={lightRef}
+        position={[0, 5, 0]}
+        intensity={1.5}
+        color="#7B68EE"
+        castShadow
+      />
+      <spotLight
+        position={[10, 10, 10]}
+        angle={0.3}
+        penumbra={1}
+        intensity={1}
+        color="#FF1493"
+        castShadow
+      />
+    </>
+  );
+};
+
+// Interface holographique flottante
+const FloatingInterface = () => {
+  const { files, isRendering, progress, watermarkConfig, updateWatermark } = useDemoStore();
+  const [activeTab, setActiveTab] = useState('upload');
+  
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 50 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 1, ease: "easeOut" }}
+      className="absolute inset-0 flex items-center justify-center pointer-events-none"
+    >
+      <div className="relative w-full max-w-4xl h-3/4 backdrop-blur-xl bg-black/20 border border-white/10 rounded-2xl shadow-2xl overflow-hidden pointer-events-auto">
+        {/* Onglets de navigation */}
+        <div className="flex border-b border-white/10">
+          {['upload', 'controls', 'preview', 'render', 'results'].map((tab) => (
+            <motion.button
+              key={tab}
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              className={`px-6 py-3 font-medium relative ${
+                activeTab === tab ? 'text-cyan-400' : 'text-white/60'
+              }`}
+              onClick={() => setActiveTab(tab)}
+            >
+              {tab.charAt(0).toUpperCase() + tab.slice(1)}
+              {activeTab === tab && (
+                <motion.div
+                  layoutId="activeTab"
+                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-cyan-400"
+                />
+              )}
+            </motion.button>
+          ))}
+        </div>
+        
+        {/* Contenu des onglets */}
+        <div className="p-6 h-[calc(100%-60px)] overflow-y-auto">
+          <AnimatePresence mode="wait">
+            {activeTab === 'upload' && (
+              <motion.div
+                key="upload"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="h-full flex flex-col"
+              >
+                <h2 className="text-2xl font-bold mb-6 text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">
+                  Quantum Upload Zone
+                </h2>
+                
+                {/* Zone de drop magnétique */}
+                <motion.div
+                  whileHover={{ scale: 1.02 }}
+                  className="flex-1 border-2 border-dashed border-cyan-400/50 rounded-xl p-8 flex flex-col items-center justify-center relative overflow-hidden"
+                >
+                  <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/10 to-purple-500/10 opacity-0 hover:opacity-100 transition-opacity duration-500" />
+                  
+                  <motion.div
+                    animate={{ y: [0, -10, 0] }}
+                    transition={{ repeat: Infinity, duration: 2 }}
+                    className="text-5xl mb-4"
+                  >
+                    🌌
+                  </motion.div>
+                  
+                  <p className="text-xl mb-2 text-center text-white/80">
+                    Drag & Drop your files here
+                  </p>
+                  <p className="text-sm text-white/50 mb-6 text-center">
+                    Or click to browse (MP4, JPG, PNG, GIF)
+                  </p>
+                  
+                  <motion.button
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 rounded-lg font-medium z-10"
+                  >
+                    Browse Files
+                  </motion.button>
+                  
+                  {files.length > 0 && (
+                    <div className="mt-8 w-full">
+                      <h3 className="text-lg font-medium mb-3 text-cyan-400">Uploaded Files:</h3>
+                      <div className="space-y-2 max-h-40 overflow-y-auto">
+                        {files.map((file, index) => (
+                          <motion.div
+                            key={index}
+                            initial={{ opacity: 0, x: -20 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            className="flex items-center p-3 bg-white/5 rounded-lg"
+                          >
+                            <div className="w-10 h-10 rounded bg-gradient-to-br from-cyan-500/20 to-purple-500/20 flex items-center justify-center mr-3">
+                              <span className="text-lg">📁</span>
+                            </div>
+                            <div className="flex-1">
+                              <p className="font-medium truncate">{file.name}</p>
+                              <p className="text-xs text-white/50">{(file.size / 1024 / 1024).toFixed(2)} MB</p>
+                            </div>
+                          </motion.div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </motion.div>
+                
+                {/* Configuration du watermark */}
+                <div className="mt-6 p-4 bg-white/5 rounded-xl">
+                  <h3 className="text-lg font-medium mb-3 text-cyan-400">Studio Signature</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm text-white/70 mb-1">Studio Name</label>
+                      <input
+                        type="text"
+                        value={watermarkConfig.text}
+                        onChange={(e) => updateWatermark({ text: e.target.value })}
+                        className="w-full p-2 bg-white/10 rounded border border-white/20 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm text-white/70 mb-1">Style</label>
+                      <select
+                        value={watermarkConfig.style}
+                        onChange={(e) => updateWatermark({ style: e.target.value })}
+                        className="w-full p-2 bg-white/10 rounded border border-white/20 text-white"
+                      >
+                        <option value="minimal">Minimal Pro</option>
+                        <option value="neon">Neon Studio</option>
+                        <option value="glass">Glass Elegance</option>
+                        <option value="quantum">Quantum Glow</option>
+                        <option value="corporate">Corporate Clean</option>
+                        <option value="artistic">Artistic Brush</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+            
+            {activeTab === 'controls' && (
+              <motion.div
+                key="controls"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="h-full"
+              >
+                <h2 className="text-2xl font-bold mb-6 text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">
+                  Mission Control
+                </h2>
+                
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {['Intensity', 'Speed', 'Color Shift', 'Glow', 'Particles', 'Distortion'].map((control, index) => (
+                    <motion.div
+                      key={control}
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: index * 0.1 }}
+                      className="p-4 bg-white/5 rounded-xl"
+                    >
+                      <div className="flex justify-between mb-2">
+                        <span className="font-medium">{control}</span>
+                        <span className="text-cyan-400">75%</span>
+                      </div>
+                      <div className="h-2 bg-white/10 rounded-full overflow-hidden">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: '75%' }}
+                          transition={{ duration: 1, delay: index * 0.1 }}
+                          className="h-full bg-gradient-to-r from-cyan-500 to-purple-500"
+                        />
+                      </div>
+                    </motion.div>
+                  ))}
+                </div>
+                
+                <div className="mt-8">
+                  <h3 className="text-lg font-medium mb-3 text-cyan-400">Effect Presets</h3>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    {['Cyberpunk', 'Neon Dreams', 'Holographic', 'Quantum', 'Matrix', 'Glitch', 'Vaporwave', 'Synthwave'].map((preset) => (
+                      <motion.button
+                        key={preset}
+                        whileHover={{ scale: 1.05, y: -5 }}
+                        whileTap={{ scale: 0.95 }}
+                        className="p-3 bg-gradient-to-br from-white/5 to-white/10 rounded-lg border border-white/10 text-center"
+                      >
+                        {preset}
+                      </motion.button>
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+            
+            {activeTab === 'render' && (
+              <motion.div
+                key="render"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="h-full flex flex-col items-center justify-center"
+              >
+                <h2 className="text-2xl font-bold mb-6 text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">
+                  Neural Rendering
+                </h2>
+                
+                <div className="relative w-64 h-64 mb-8">
+                  <div className="absolute inset-0 rounded-full border-4 border-cyan-400/30 animate-ping" />
+                  <div className="absolute inset-4 rounded-full border-4 border-purple-500/30 animate-ping" style={{ animationDelay: '0.5s' }} />
+                  <div className="absolute inset-8 rounded-full border-4 border-pink-500/30 animate-ping" style={{ animationDelay: '1s' }} />
+                  
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="text-4xl animate-pulse">⚡</div>
+                  </div>
+                </div>
+                
+                <div className="w-full max-w-md">
+                  <div className="flex justify-between mb-2">
+                    <span className="font-medium">Rendering Progress</span>
+                    <span className="text-cyan-400">{progress}%</span>
+                  </div>
+                  <div className="h-3 bg-white/10 rounded-full overflow-hidden">
+                    <motion.div
+                      initial={{ width: '0%' }}
+                      animate={{ width: `${progress}%` }}
+                      transition={{ duration: 0.5 }}
+                      className="h-full bg-gradient-to-r from-cyan-500 to-purple-500"
+                    />
+                  </div>
+                </div>
+                
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  className="mt-8 px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 rounded-lg font-medium"
+                  onClick={() => {
+                    useDemoStore.getState().setRendering(true);
+                    // Simuler le rendu
+                    let currentProgress = 0;
+                    const interval = setInterval(() => {
+                      currentProgress += 5;
+                      useDemoStore.getState().setProgress(currentProgress);
+                      if (currentProgress >= 100) {
+                        clearInterval(interval);
+                        useDemoStore.getState().setRendering(false);
+                      }
+                    }, 300);
+                  }}
+                >
+                  {isRendering ? 'Rendering...' : 'Start Rendering'}
+                </motion.button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
+
+// Composant principal de l'application
+const DemoMakerApp = () => {
+  const [isLoaded, setIsLoaded] = useState(false);
+  
+  useEffect(() => {
+    // Simuler le chargement
+    const timer = setTimeout(() => {
+      setIsLoaded(true);
+    }, 2000);
+    
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="relative w-full h-screen overflow-hidden bg-black">
+      {/* Canvas 3D */}
+      <Canvas className="absolute inset-0">
+        <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={75} />
+        <LightingRig />
+        <ParticleSystem />
+        <OrbitControls enableZoom={false} enablePan={false} />
+        
+        {/* Éléments 3D décoratifs */}
+        <Box position={[5, 0, 0]} args={[1, 1, 1]}>
+          <meshStandardMaterial color="#00FFFF" transparent opacity={0.7} />
+        </Box>
+        <Sphere position={[-5, 0, 0]} args={[1, 32, 32]}>
+          <meshStandardMaterial color="#FF1493" transparent opacity={0.7} />
+        </Sphere>
+      </Canvas>
+      
+      {/* Interface utilisateur */}
+      {isLoaded ? (
+        <FloatingInterface />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <motion.div
+            animate={{ rotate: 360 }}
+            transition={{ repeat: Infinity, duration: 2, ease: "linear" }}
+            className="w-16 h-16 rounded-full border-4 border-cyan-400 border-t-transparent"
+          />
+        </div>
+      )}
+      
+      {/* Contrôles Leva */}
+      <Leva collapsed />
+      
+      {/* Effets visuels globaux */}
+      <div className="absolute inset-0 pointer-events-none">
+        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-cyan-400 to-purple-500 animate-pulse" />
+        <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-purple-500 to-pink-500 animate-pulse" />
+      </div>
+    </div>
+  );
+};
+
+export default DemoMakerApp;
